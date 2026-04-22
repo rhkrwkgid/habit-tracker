@@ -121,21 +121,31 @@ const DK=["일","월","화","수","목","금","토"];
 const EM=["🏃","📚","💧","🌙","🧘","✍️","🎸","🍎","🧹","💪","🎯","📝","🌿","☀️","🎨","🎵","🧩","🌱","🏊","🧠"];
 const HW=180,DW=30,TW=52;
 
-let habits=[
+const LS_H="ht_habits_v1",LS_C="ht_checks_v1";
+const DEFAULT_HABITS=[
   {id:1,name:"운동하기",emoji:"🏃"},
   {id:2,name:"독서 30분",emoji:"📚"},
   {id:3,name:"물 2L 마시기",emoji:"💧"},
   {id:4,name:"일찍 자기",emoji:"🌙"},
   {id:5,name:"명상하기",emoji:"🧘"},
 ];
-let ck={},selE="🎯";
+function loadLS(k,fb){
+  try{const v=localStorage.getItem(k);return v?JSON.parse(v):fb;}
+  catch(e){return fb;}
+}
+function saveH(){try{localStorage.setItem(LS_H,JSON.stringify(habits));}catch(e){}}
+function saveC(){try{localStorage.setItem(LS_C,JSON.stringify(ck));}catch(e){}}
+
+let habits=loadLS(LS_H,DEFAULT_HABITS);
+let ck=loadLS(LS_C,{}),selE="🎯";
 const now=new Date();
 let yr=now.getFullYear(),mo=now.getMonth();
 let chart=null;
 
+const ckey=(hi,di)=>yr+"-"+mo+"-"+habits[hi].id+"-"+di;
 const dim=()=>new Date(yr,mo+1,0).getDate();
 const isTd=(d)=>yr===now.getFullYear()&&mo===now.getMonth()&&d===now.getDate();
-const isOn=(hi,di)=>!!ck[hi+"-"+di];
+const isOn=(hi,di)=>!!ck[ckey(hi,di)];
 
 function dayPct(di){
   if(!habits.length)return 0;
@@ -191,7 +201,13 @@ function render(){
     const em=el("span","em");em.textContent=h.emoji;
     const nm=el("span","nm");nm.style.maxWidth=(HW-60)+"px";nm.textContent=h.name;
     const db=el("button","del-btn");db.textContent="×";db.title="삭제";
-    db.onclick=()=>{habits.splice(hi,1);reIdx(hi);render();updChart();};
+    db.onclick=()=>{
+      const rid=habits[hi].id;
+      habits.splice(hi,1);
+      Object.keys(ck).forEach(k=>{const p=k.split("-");if(+p[2]===rid)delete ck[k];});
+      saveH();saveC();
+      render();updChart();
+    };
     nc.appendChild(em);nc.appendChild(nm);nc.appendChild(db);
     r.appendChild(nc);
 
@@ -201,9 +217,11 @@ function render(){
       cb.innerHTML='<svg width="13" height="10" viewBox="0 0 13 10" fill="none"><path d="M1.5 5L5 8.5L11.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       ((_hi,_di,_cb)=>{
         _cb.onclick=()=>{
-          const k=_hi+"-"+_di;
+          const k=ckey(_hi,_di);
           ck[k]=!ck[k];
-          _cb.classList.toggle("on",ck[k]);
+          if(!ck[k])delete ck[k];
+          saveC();
+          _cb.classList.toggle("on",!!ck[k]);
           updStats();updBar(_di,dayPct(_di));updTotal(_hi);updChart();
         };
       })(hi,di,cb);
@@ -262,15 +280,6 @@ function updStats(){
   document.getElementById("sc").textContent=s.count;
   document.getElementById("sd").textContent=s.done;
   document.getElementById("sp").textContent=s.pct+"%";
-}
-function reIdx(ri){
-  const n={};
-  Object.entries(ck).forEach(([k,v])=>{
-    const[hi,di]=k.split("-").map(Number);
-    if(hi<ri)n[k]=v;
-    else if(hi>ri)n[(hi-1)+"-"+di]=v;
-  });
-  ck=n;
 }
 function updChart(){
   if(!chart)return;
@@ -337,11 +346,11 @@ function divider2(){const d=el("div","divider2");return d;}
 // Nav
 document.getElementById("prev-btn").onclick=()=>{
   if(mo===0){mo=11;yr--;}else mo--;
-  ck={};render();initChart();
+  render();initChart();
 };
 document.getElementById("next-btn").onclick=()=>{
   if(mo===11){mo=0;yr++;}else mo++;
-  ck={};render();initChart();
+  render();initChart();
 };
 
 // Emoji picker
@@ -378,6 +387,7 @@ function doAdd(){
   const v=document.getElementById("ainput").value.trim();
   if(!v)return;
   habits.push({id:Date.now(),name:v,emoji:selE});
+  saveH();
   document.getElementById("ainput").value="";
   document.getElementById("aform").classList.add("hidden");
   document.getElementById("show-btn").classList.remove("hidden");
