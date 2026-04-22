@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>습관 트래커</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #F5F7F0; font-family: 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif; }
+    ::-webkit-scrollbar { height: 4px; width: 4px; }
+    ::-webkit-scrollbar-track { background: #E8EDE0; border-radius: 2px; }
+    ::-webkit-scrollbar-thumb { background: #3A7D44; border-radius: 2px; }
+    .habit-row:hover { background: rgba(58,125,68,0.04) !important; }
+    .btn-icon { transition: all 0.15s; }
+    .btn-icon:hover { opacity: 0.7; transform: scale(1.1); }
+    input:focus { outline: none; }
+    .nav-btn:hover { background: #E8F5E8 !important; }
+    .add-btn:hover { border-color: #3A7D44 !important; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useMemo, useRef, useEffect } = React;
+    const {
+      LineChart, Line, XAxis, YAxis, Tooltip,
+      ResponsiveContainer, CartesianGrid, ReferenceLine
+    } = Recharts;
+
+    const MONTH_KO = ["1월","2월","3월","4월","5월","6월","7월","8월","9월","10월","11월","12월"];
+    const DAY_KO   = ["일","월","화","수","목","금","토"];
+
+    const DEFAULT_HABITS = [
+      { id: 1, name: "운동하기",    emoji: "🏃" },
+      { id: 2, name: "독서 30분",   emoji: "📚" },
+      { id: 3, name: "물 2L 마시기", emoji: "💧" },
+      { id: 4, name: "일찍 자기",   emoji: "🌙" },
+      { id: 5, name: "명상하기",    emoji: "🧘" },
+    ];
+
+    const EMOJIS = ["🏃","📚","💧","🌙","🧘","✍️","🎸","🍎","🧹","💪","🎯","📝","🌿","☀️","🎨","🎵","🧩","🌱","🏊","🧠"];
+
+    function CheckBox({ checked, onClick }) {
+      return (
+        <button onClick={onClick} style={{
+          width: 22, height: 22,
+          border: checked ? "none" : "1.5px solid #B8C4B8",
+          borderRadius: 4,
+          background: checked ? "#3A7D44" : "transparent",
+          cursor: "pointer", display: "flex", alignItems: "center",
+          justifyContent: "center", transition: "all 0.15s ease",
+          flexShrink: 0, outline: "none", padding: 0,
+        }}>
+          {checked && (
+            <svg width="13" height="10" viewBox="0 0 13 10" fill="none">
+              <path d="M1.5 5L5 8.5L11.5 1.5" stroke="white" strokeWidth="2"
+                strokeLinecap="round" strokeLinejoin="round"/>
+            </svg>
+          )}
+        </button>
+      );
+    }
+
+    function PctBar({ pct }) {
+      const color = pct >= 80 ? "#3A7D44" : pct >= 50 ? "#7AB87A" : pct > 0 ? "#C4DFC4" : "#E8E8E0";
+      return (
+        <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:2 }}>
+          <div style={{
+            width:22, height:32, background:"#F0F0E8", borderRadius:3,
+            overflow:"hidden", display:"flex", flexDirection:"column", justifyContent:"flex-end"
+          }}>
+            <div style={{ width:"100%", height:`${pct}%`, background:color, transition:"height 0.3s", borderRadius:3 }}/>
+          </div>
+          <span style={{ fontSize:9, color:"#888", fontWeight:600 }}>{pct > 0 ? `${pct}%` : "—"}</span>
+        </div>
+      );
+    }
+
+    const CustomTooltip = ({ active, payload, label }) => {
+      if (!active || !payload?.length) return null;
+      return (
+        <div style={{
+          background:"#1C3A20", color:"#E8F5E8", padding:"8px 14px",
+          borderRadius:8, fontSize:12, fontWeight:600,
+          boxShadow:"0 4px 16px rgba(0,0,0,0.2)"
+        }}>
+          <div style={{ color:"#90C090", fontSize:10, marginBottom:2 }}>{label}일</div>
+          <div>{payload[0].value}% 달성</div>
+        </div>
+      );
+    };
+
+    function HabitTracker() {
+      const today = new Date();
+      const [year,     setYear]     = useState(today.getFullYear());
+      const [month,    setMonth]    = useState(today.getMonth());
+      const [habits,   setHabits]   = useState(DEFAULT_HABITS);
+      const [checked,  setChecked]  = useState({});
+      const [newHabit, setNewHabit] = useState("");
+      const [newEmoji, setNewEmoji] = useState("🎯");
+      const [showAdd,  setShowAdd]  = useState(false);
+      const [emojiOpen,setEmojiOpen]= useState(false);
+      const scrollRef  = useRef(null);
+      const todayRef   = useRef(null);
+
+      const daysInMonth     = new Date(year, month + 1, 0).getDate();
+      const isCurrentMonth  = year === today.getFullYear() && month === today.getMonth();
+
+      const days = useMemo(() => {
+        const r = [];
+        for (let d = 1; d <= daysInMonth; d++) {
+          const dt = new Date(year, month, d);
+          r.push({ date: d, day: DAY_KO[dt.getDay()], isToday: isCurrentMonth && d === today.getDate() });
+        }
+        return r;
+      }, [year, month, daysInMonth]);
+
+      useEffect(() => {
+        if (todayRef.current)
+          todayRef.current.scrollIntoView({ behavior:"smooth", block:"nearest", inline:"center" });
+      }, [month]);
+
+      const toggle    = (hI, dI) => setChecked(p => ({ ...p, [`${hI}-${dI}`]: !p[`${hI}-${dI}`] }));
+      const isChecked = (hI, dI) => !!checked[`${hI}-${dI}`];
+
+      const dayStats = useMemo(() => days.map((_, dI) => {
+        const n = habits.length;
+        if (!n) return { pct: 0 };
+        const c = habits.filter((_, hI) => isChecked(hI, dI)).length;
+        return { pct: Math.round(c / n * 100) };
+      }), [checked, habits, days]);
+
+      const totalChecked = useMemo(() => Object.values(checked).filter(Boolean).length, [checked]);
+      const totalPossible = habits.length * daysInMonth;
+      const overallPct = totalPossible > 0 ? Math.round(totalChecked / totalPossible * 100) : 0;
+
+      const habitStats = useMemo(() => habits.map((_, hI) => {
+        const c = days.filter((_, dI) => isChecked(hI, dI)).length;
+        return { count: c, pct: daysInMonth > 0 ? Math.round(c / daysInMonth * 100) : 0 };
+      }), [checked, habits, days, daysInMonth]);
+
+      const chartData = days.map((d, i) => ({ date: d.date, 달성률: dayStats[i].pct }));
+
+      const addHabit = () => {
+        if (!newHabit.trim()) return;
+        setHabits(p => [...p, { id: Date.now(), name: newHabit.trim(), emoji: newEmoji }]);
+        setNewHabit(""); setShowAdd(false);
+      };
+
+      const removeHabit = (idx) => {
+        setHabits(p => p.filter((_, i) => i !== idx));
+        setChecked(p => {
+          const n = {};
+          Object.entries(p).forEach(([k, v]) => {
+            const [hI] = k.split("-").map(Number);
+            if (hI < idx) n[k] = v;
+            else if (hI > idx) n[`${hI-1}-${k.split("-")[1]}`] = v;
+          });
+          return n;
+        });
+      };
+
+      const prevMonth = () => { if (month===0){setMonth(11);setYear(y=>y-1);}else setMonth(m=>m-1); setChecked({}); };
+      const nextMonth = () => { if (month===11){setMonth(0);setYear(y=>y+1);}else setMonth(m=>m+1); setChecked({}); };
+
+      const HABIT_COL = 180, DAY_COL = 30;
+
+      return (
+        <div style={{
+          minHeight:"100vh",
+          background:"linear-gradient(135deg,#F5F7F0 0%,#EEF2E6 100%)",
+          padding:"24px 16px", color:"#1C2E1C"
+        }}>
+          <div style={{ maxWidth:1100, margin:"0 auto" }}>
+
+            {/* ── Header ── */}
+            <div style={{ display:"flex", alignItems:"center", justifyContent:"space-between", marginBottom:24, flexWrap:"wrap", gap:16 }}>
+              <div>
+                <div style={{ fontSize:11, fontWeight:600, color:"#6A9A6A", letterSpacing:3, textTransform:"uppercase", marginBottom:4 }}>
+                  Habit Tracker
+                </div>
+                <h1 style={{ fontSize:32, fontWeight:700, color:"#1C3A20", letterSpacing:-1 }}>습관 트래커</h1>
+              </div>
+              <div style={{ display:"flex", gap:12, flexWrap:"wrap" }}>
+                {[
+                  { label:"습관 개수",  value: habits.length },
+                  { label:"달성 횟수",  value: totalChecked  },
+                  { label:"전체 달성률", value: `${overallPct}%` },
+                ].map(s => (
+                  <div key={s.label} style={{
+                    background:"#fff", border:"1px solid #D8E8D0", borderRadius:12,
+                    padding:"10px 18px", textAlign:"center",
+                    boxShadow:"0 2px 8px rgba(58,125,68,0.07)"
+                  }}>
+                    <div style={{ fontSize:20, fontWeight:700, color:"#3A7D44" }}>{s.value}</div>
+                    <div style={{ fontSize:10, color:"#8AA88A", fontWeight:500, marginTop:1 }}>{s.label}</div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* ── Month Nav ── */}
+            <div style={{
+              background:"#fff", borderRadius:16, border:"1px solid #E0EAD8",
+              padding:"14px 20px", marginBottom:16,
+              display:"flex", alignItems:"center", justifyContent:"space-between",
+              boxShadow:"0 2px 12px rgba(58,125,68,0.06)"
+            }}>
+              <button onClick={prevMonth} className="nav-btn btn-icon" style={{
+                background:"none", border:"none", cursor:"pointer",
+                fontSize:20, color:"#3A7D44", padding:"4px 10px", borderRadius:8
+              }}>‹</button>
+              <span style={{ fontWeight:700, fontSize:18, color:"#1C3A20" }}>
+                {year}년 {MONTH_KO[month]}
+              </span>
+              <button onClick={nextMonth} className="nav-btn btn-icon" style={{
+                background:"none", border:"none", cursor:"pointer",
+                fontSize:20, color:"#3A7D44", padding:"4px 10px", borderRadius:8
+              }}>›</button>
+            </div>
+
+            {/* ── Grid ── */}
+            <div style={{
+              background:"#fff", borderRadius:16, border:"1px solid #E0EAD8",
+              boxShadow:"0 4px 20px rgba(58,125,68,0.08)", overflow:"hidden", marginBottom:16
+            }}>
+              <div style={{ overflowX:"auto" }} ref={scrollRef}>
+                <div style={{ minWidth: HABIT_COL + daysInMonth * DAY_COL + 60, padding:"16px 16px 0" }}>
+
+                  {/* Day headers */}
+                  <div style={{ display:"flex", alignItems:"flex-end", marginBottom:6 }}>
+                    <div style={{ width:HABIT_COL, flexShrink:0 }}/>
+                    {days.map((d, dI) => (
+                      <div key={dI} ref={d.isToday ? todayRef : null} style={{
+                        width:DAY_COL, flexShrink:0, display:"flex",
+                        flexDirection:"column", alignItems:"center", gap:2
+                      }}>
+                        <span style={{ fontSize:9, fontWeight:600,
+                          color: d.day==="일" ? "#E05050" : d.day==="토" ? "#4A80D4" : "#9AAA9A"
+                        }}>{d.day}</span>
+                        <div style={{
+                          width:24, height:24, display:"flex", alignItems:"center",
+                          justifyContent:"center", borderRadius:"50%",
+                          background: d.isToday ? "#3A7D44" : "transparent"
+                        }}>
+                          <span style={{ fontSize:11, fontWeight: d.isToday?700:500,
+                            color: d.isToday?"#fff":"#4A5A4A"
+                          }}>{d.date}</span>
+                        </div>
+                      </div>
+                    ))}
+                    <div style={{ width:52, flexShrink:0, textAlign:"right", paddingRight:4 }}>
+                      <span style={{ fontSize:9, color:"#9AAA9A", fontWeight:600 }}>달성</span>
+                    </div>
+                  </div>
+
+                  <div style={{ height:1, background:"#E8EEE0", marginBottom:8 }}/>
+
+                  {/* Habit rows */}
+                  {habits.map((h, hI) => (
+                    <div key={h.id} className="habit-row" style={{
+                      display:"flex", alignItems:"center", borderRadius:8, padding:"3px 0"
+                    }}>
+                      <div style={{ width:HABIT_COL, flexShrink:0, display:"flex", alignItems:"center", gap:8, paddingRight:8 }}>
+                        <span style={{ fontSize:14 }}>{h.emoji}</span>
+                        <span style={{ fontSize:12, fontWeight:500, color:"#2A402A",
+                          flex:1, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap"
+                        }}>{h.name}</span>
+                        <button onClick={() => removeHabit(hI)} className="btn-icon" style={{
+                          background:"none", border:"none", cursor:"pointer",
+                          color:"#C0B0B0", fontSize:14, padding:"0 2px", lineHeight:1
+                        }}>×</button>
+                      </div>
+                      {days.map((_, dI) => (
+                        <div key={dI} style={{ width:DAY_COL, flexShrink:0, display:"flex", justifyContent:"center", alignItems:"center" }}>
+                          <CheckBox checked={isChecked(hI, dI)} onClick={() => toggle(hI, dI)}/>
+                        </div>
+                      ))}
+                      <div style={{ width:52, flexShrink:0, textAlign:"right", paddingRight:4 }}>
+                        <span style={{ fontSize:11, fontWeight:700,
+                          color: habitStats[hI]?.pct >= 70 ? "#3A7D44" : "#AAA"
+                        }}>{habitStats[hI]?.count}/{daysInMonth}</span>
+                      </div>
+                    </div>
+                  ))}
+
+                  <div style={{ height:1, background:"#E8EEE0", margin:"8px 0" }}/>
+
+                  {/* Progress bars */}
+                  <div style={{ display:"flex", alignItems:"flex-end", paddingBottom:12 }}>
+                    <div style={{ width:HABIT_COL, flexShrink:0 }}>
+                      <span style={{ fontSize:11, color:"#6A8A6A", fontWeight:600 }}>일일 달성률</span>
+                    </div>
+                    {days.map((_, dI) => (
+                      <div key={dI} style={{ width:DAY_COL, flexShrink:0, display:"flex", justifyContent:"center" }}>
+                        <PctBar pct={dayStats[dI]?.pct || 0}/>
+                      </div>
+                    ))}
+                    <div style={{ width:52 }}/>
+                  </div>
+                </div>
+              </div>
+
+              {/* Add habit */}
+              <div style={{ padding:"12px 16px 16px", borderTop:"1px solid #F0F4E8" }}>
+                {!showAdd ? (
+                  <button onClick={() => setShowAdd(true)} className="add-btn" style={{
+                    background:"none", border:"1.5px dashed #B8D4B8", borderRadius:8,
+                    padding:"8px 16px", cursor:"pointer", color:"#6A9A6A", fontSize:13,
+                    fontWeight:500, width:"100%", transition:"all 0.15s", fontFamily:"inherit"
+                  }}>+ 습관 추가</button>
+                ) : (
+                  <div style={{ display:"flex", gap:8, alignItems:"center", flexWrap:"wrap" }}>
+                    <div style={{ position:"relative" }}>
+                      <button onClick={() => setEmojiOpen(o => !o)} style={{
+                        fontSize:20, background:"#F0F4E8", border:"1px solid #D8E8D0",
+                        borderRadius:8, padding:"6px 10px", cursor:"pointer"
+                      }}>{newEmoji}</button>
+                      {emojiOpen && (
+                        <div style={{
+                          position:"absolute", bottom:"110%", left:0, zIndex:10,
+                          background:"#fff", border:"1px solid #E0EAD8", borderRadius:10,
+                          padding:8, display:"flex", flexWrap:"wrap", gap:4, width:200,
+                          boxShadow:"0 4px 16px rgba(0,0,0,0.12)"
+                        }}>
+                          {EMOJIS.map(e => (
+                            <button key={e} onClick={() => { setNewEmoji(e); setEmojiOpen(false); }} style={{
+                              fontSize:18, background: newEmoji===e ? "#E8F5E8":"transparent",
+                              border:"none", cursor:"pointer", borderRadius:4, padding:3
+                            }}>{e}</button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    <input value={newHabit} onChange={e => setNewHabit(e.target.value)}
+                      onKeyDown={e => e.key==="Enter" && addHabit()}
+                      placeholder="새 습관 이름 입력..." autoFocus
+                      style={{
+                        flex:1, minWidth:160, padding:"8px 12px",
+                        border:"1.5px solid #D8E8D0", borderRadius:8,
+                        fontSize:13, color:"#2A402A", background:"#FAFCF8", fontFamily:"inherit"
+                      }}
+                    />
+                    <button onClick={addHabit} style={{
+                      background:"#3A7D44", color:"#fff", border:"none", borderRadius:8,
+                      padding:"8px 16px", cursor:"pointer", fontSize:13, fontWeight:600, fontFamily:"inherit"
+                    }}>추가</button>
+                    <button onClick={() => setShowAdd(false)} style={{
+                      background:"#F0F0E8", color:"#888", border:"none", borderRadius:8,
+                      padding:"8px 12px", cursor:"pointer", fontSize:13, fontFamily:"inherit"
+                    }}>취소</button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* ── Chart ── */}
+            <div style={{
+              background:"#fff", borderRadius:16, border:"1px solid #E0EAD8",
+              padding:"20px 20px 16px", boxShadow:"0 4px 20px rgba(58,125,68,0.08)"
+            }}>
+              <div style={{ fontWeight:700, fontSize:14, color:"#2A402A", marginBottom:16, display:"flex", alignItems:"center", gap:8 }}>
+                <span>📈</span> 달성률 추이 (Progress)
+              </div>
+              <ResponsiveContainer width="100%" height={180}>
+                <LineChart data={chartData} margin={{ top:5, right:20, left:0, bottom:0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#EFF2E8"/>
+                  <XAxis dataKey="date" tick={{ fontSize:10, fill:"#9AAA9A" }} tickLine={false} axisLine={false}/>
+                  <YAxis domain={[0,100]} tick={{ fontSize:10, fill:"#9AAA9A" }} tickLine={false} axisLine={false}
+                    tickFormatter={v => `${v}%`}/>
+                  <Tooltip content={<CustomTooltip/>}/>
+                  {isCurrentMonth && <ReferenceLine x={today.getDate()} stroke="#3A7D44" strokeDasharray="4 3" strokeWidth={1.5}/>}
+                  <Line type="monotone" dataKey="달성률" stroke="#3A7D44" strokeWidth={2.5}
+                    dot={{ fill:"#3A7D44", r:3, strokeWidth:0 }}
+                    activeDot={{ r:5, fill:"#3A7D44", stroke:"#fff", strokeWidth:2 }}
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+
+            <p style={{ textAlign:"center", marginTop:16, fontSize:11, color:"#AAB8AA" }}>
+              ✓ 체크박스를 클릭해 오늘의 습관을 기록하세요
+            </p>
+          </div>
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<HabitTracker/>);
+  </script>
+</body>
+</html>
