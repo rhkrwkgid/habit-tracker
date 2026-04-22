@@ -19,10 +19,13 @@ body{font-family:'Noto Sans KR',sans-serif;background:linear-gradient(135deg,#F5
 .stat-chip{background:#fff;border:1px solid #D8E8D0;border-radius:12px;padding:10px 18px;text-align:center;box-shadow:0 2px 8px rgba(58,125,68,.07);}
 .stat-chip b{display:block;font-size:20px;font-weight:700;color:#3A7D44;}
 .stat-chip span{font-size:10px;color:#8AA88A;font-weight:500;}
-.month-nav{background:#fff;border-radius:16px;border:1px solid #E0EAD8;padding:14px 20px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 2px 12px rgba(58,125,68,.06);}
+.month-nav{background:#fff;border-radius:16px;border:1px solid #E0EAD8;padding:14px 20px;margin-bottom:16px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 2px 12px rgba(58,125,68,.06);gap:12px;}
+.month-nav-left{display:flex;align-items:center;gap:4px;flex:1;justify-content:center;}
 .month-nav button{background:none;border:none;cursor:pointer;font-size:22px;color:#3A7D44;padding:4px 12px;border-radius:8px;transition:.15s;}
 .month-nav button:hover{background:#E8F5E8;}
 .month-nav span{font-weight:700;font-size:18px;color:#1C3A20;}
+.reset-btn{font-size:12px!important;font-weight:600;color:#A88080!important;border:1px solid #E8D8D8!important;padding:6px 12px!important;background:#FCF8F8!important;font-family:inherit;}
+.reset-btn:hover{background:#F8E8E8!important;color:#C05050!important;border-color:#E8C0C0!important;}
 .grid-card{background:#fff;border-radius:16px;border:1px solid #E0EAD8;box-shadow:0 4px 20px rgba(58,125,68,.08);overflow:hidden;margin-bottom:16px;}
 .grid-scroll{overflow-x:auto;}
 .grid-inner{padding:16px 16px 0;}
@@ -88,9 +91,12 @@ body{font-family:'Noto Sans KR',sans-serif;background:linear-gradient(135deg,#F5
   </div>
 
   <div class="month-nav">
-    <button id="prev-btn">‹</button>
-    <span id="mlabel"></span>
-    <button id="next-btn">›</button>
+    <div class="month-nav-left">
+      <button id="prev-btn">‹</button>
+      <span id="mlabel"></span>
+      <button id="next-btn">›</button>
+    </div>
+    <button id="reset-btn" class="reset-btn" title="이번 달 기록 초기화">↺ 초기화</button>
   </div>
 
   <div class="grid-card">
@@ -121,21 +127,31 @@ const DK=["일","월","화","수","목","금","토"];
 const EM=["🏃","📚","💧","🌙","🧘","✍️","🎸","🍎","🧹","💪","🎯","📝","🌿","☀️","🎨","🎵","🧩","🌱","🏊","🧠"];
 const HW=180,DW=30,TW=52;
 
-let habits=[
+const LS_H="ht_habits_v1",LS_C="ht_checks_v1";
+const DEFAULT_HABITS=[
   {id:1,name:"운동하기",emoji:"🏃"},
   {id:2,name:"독서 30분",emoji:"📚"},
   {id:3,name:"물 2L 마시기",emoji:"💧"},
   {id:4,name:"일찍 자기",emoji:"🌙"},
   {id:5,name:"명상하기",emoji:"🧘"},
 ];
-let ck={},selE="🎯";
+function loadLS(k,fb){
+  try{const v=localStorage.getItem(k);return v?JSON.parse(v):fb;}
+  catch(e){return fb;}
+}
+function saveH(){try{localStorage.setItem(LS_H,JSON.stringify(habits));}catch(e){}}
+function saveC(){try{localStorage.setItem(LS_C,JSON.stringify(ck));}catch(e){}}
+
+let habits=loadLS(LS_H,DEFAULT_HABITS);
+let ck=loadLS(LS_C,{}),selE="🎯";
 const now=new Date();
 let yr=now.getFullYear(),mo=now.getMonth();
 let chart=null;
 
+const ckey=(hi,di)=>yr+"-"+mo+"-"+habits[hi].id+"-"+di;
 const dim=()=>new Date(yr,mo+1,0).getDate();
 const isTd=(d)=>yr===now.getFullYear()&&mo===now.getMonth()&&d===now.getDate();
-const isOn=(hi,di)=>!!ck[hi+"-"+di];
+const isOn=(hi,di)=>!!ck[ckey(hi,di)];
 
 function dayPct(di){
   if(!habits.length)return 0;
@@ -191,7 +207,13 @@ function render(){
     const em=el("span","em");em.textContent=h.emoji;
     const nm=el("span","nm");nm.style.maxWidth=(HW-60)+"px";nm.textContent=h.name;
     const db=el("button","del-btn");db.textContent="×";db.title="삭제";
-    db.onclick=()=>{habits.splice(hi,1);reIdx(hi);render();updChart();};
+    db.onclick=()=>{
+      const rid=habits[hi].id;
+      habits.splice(hi,1);
+      Object.keys(ck).forEach(k=>{const p=k.split("-");if(+p[2]===rid)delete ck[k];});
+      saveH();saveC();
+      render();updChart();
+    };
     nc.appendChild(em);nc.appendChild(nm);nc.appendChild(db);
     r.appendChild(nc);
 
@@ -201,9 +223,11 @@ function render(){
       cb.innerHTML='<svg width="13" height="10" viewBox="0 0 13 10" fill="none"><path d="M1.5 5L5 8.5L11.5 1.5" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
       ((_hi,_di,_cb)=>{
         _cb.onclick=()=>{
-          const k=_hi+"-"+_di;
+          const k=ckey(_hi,_di);
           ck[k]=!ck[k];
-          _cb.classList.toggle("on",ck[k]);
+          if(!ck[k])delete ck[k];
+          saveC();
+          _cb.classList.toggle("on",!!ck[k]);
           updStats();updBar(_di,dayPct(_di));updTotal(_hi);updChart();
         };
       })(hi,di,cb);
@@ -262,15 +286,6 @@ function updStats(){
   document.getElementById("sc").textContent=s.count;
   document.getElementById("sd").textContent=s.done;
   document.getElementById("sp").textContent=s.pct+"%";
-}
-function reIdx(ri){
-  const n={};
-  Object.entries(ck).forEach(([k,v])=>{
-    const[hi,di]=k.split("-").map(Number);
-    if(hi<ri)n[k]=v;
-    else if(hi>ri)n[(hi-1)+"-"+di]=v;
-  });
-  ck=n;
 }
 function updChart(){
   if(!chart)return;
@@ -337,11 +352,18 @@ function divider2(){const d=el("div","divider2");return d;}
 // Nav
 document.getElementById("prev-btn").onclick=()=>{
   if(mo===0){mo=11;yr--;}else mo--;
-  ck={};render();initChart();
+  render();initChart();
 };
 document.getElementById("next-btn").onclick=()=>{
   if(mo===11){mo=0;yr++;}else mo++;
-  ck={};render();initChart();
+  render();initChart();
+};
+document.getElementById("reset-btn").onclick=()=>{
+  if(!confirm(yr+"년 "+MK[mo]+" 기록을 모두 지울까요?"))return;
+  const pref=yr+"-"+mo+"-";
+  Object.keys(ck).forEach(k=>{if(k.startsWith(pref))delete ck[k];});
+  saveC();
+  render();updChart();
 };
 
 // Emoji picker
@@ -378,6 +400,7 @@ function doAdd(){
   const v=document.getElementById("ainput").value.trim();
   if(!v)return;
   habits.push({id:Date.now(),name:v,emoji:selE});
+  saveH();
   document.getElementById("ainput").value="";
   document.getElementById("aform").classList.add("hidden");
   document.getElementById("show-btn").classList.remove("hidden");
